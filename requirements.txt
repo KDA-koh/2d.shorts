@@ -21,4 +21,3 @@ scenedetect>=0.6.4
 #   mediapipe Tasks API face detector automatically on those versions.
 mediapipe>=0.10.14,<0.10.30; python_version < "3.13"
 mediapipe>=0.10.30; python_version >= "3.13"
-
