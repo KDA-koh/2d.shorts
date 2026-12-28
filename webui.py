@@ -60,7 +60,7 @@ def build_command(opts, out_dir):
     if mode == "moment" and opts.get("moment", "").strip():
         argv += ["-m", opts["moment"].strip()]
     else:
-        n = int(opts.get("num_clips") or 3)
+        n = int(opts.get("num_clips") or 10)
         argv += ["--num-clips", str(max(1, n))]
 
     argv += ["--clip-duration", str(int(opts.get("clip_duration") or 60))]
@@ -200,6 +200,7 @@ def find_clips(out_dir):
 
 def job_public(job):
     records = []
+    review = None
     for root, dirs, files in os.walk(job["out_dir"]):
         if os.path.basename(root) == "selection":
             records.extend({
@@ -207,7 +208,14 @@ def job_public(job):
                 "rel": os.path.relpath(os.path.join(root, name), JOBS_DIR).replace(os.sep, "/"),
             } for name in sorted(files)
                 if name in ("local_selection.json", "codex_selection.json",
+                            "codex_reviews.json", "review_pairs.jsonl",
                             "training_pair.jsonl", "record.json"))
+        if os.path.basename(root) == "selection" and "codex_reviews.json" in files:
+            try:
+                with open(os.path.join(root, "codex_reviews.json"), encoding="utf-8") as f:
+                    review = json.load(f)
+            except (OSError, ValueError):
+                pass
     return {
         "id": job["id"],
         "status": job["status"],
@@ -218,6 +226,7 @@ def job_public(job):
         "returncode": job["returncode"],
         "clips": find_clips(job["out_dir"]) if job["status"] != "running" else [],
         "selection_records": records,
+        "reviews": review,
     }
 
 
@@ -416,6 +425,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Количество роликов должно быть от 1 до 20.")
             if not 5 <= int(opts.get("clip_duration") or 60) <= 180:
                 raise ValueError("Длительность должна быть от 5 до 180 секунд.")
+            if opts.get("codex_review") and int(opts.get("clip_duration") or 60) > 60:
+                raise ValueError("Режим проверки Codex поддерживает ролики до 60 секунд.")
             if opts.get("transcript_json") and not os.path.isfile(opts["transcript_json"]):
                 raise ValueError("Файл расшифровки не найден.")
         except (ValueError, TypeError) as e:
