@@ -143,6 +143,7 @@ def extract_audio(video_path: str, workdir: str) -> str:
     audio_path = os.path.join(workdir, "audio.wav")
     cmd = [
         "ffmpeg", "-y", "-i", video_path,
+        "-map", "0:a:0",
         "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1",
         "-loglevel", "error",
         audio_path,
@@ -186,6 +187,7 @@ def extract_subclip(source_path: str, start: float, end: float, out_path: str):
     cmd = [
         "ffmpeg", "-y", "-i", source_path,
         "-ss", str(start), "-to", str(end),
+        "-map", "0:v:0", "-map", "0:a:0?",
         "-c:v", "libx264", "-c:a", "aac",
         "-loglevel", "error",
         out_path,
@@ -355,6 +357,8 @@ def main():
     parser.add_argument("--transcript-json", default=None,
                          help="Skip download+transcription and reuse an existing transcript "
                               "(still needs the source video for cropping clips out of)")
+    parser.add_argument("--codex-review", action="store_true",
+                        help="Review local selection with Codex and save training pairs")
     parser.add_argument("--keep-temp", action="store_true",
                          help="Don't delete the working directory when done")
     parser.add_argument("--cookies", default=None,
@@ -450,7 +454,7 @@ def main():
     # 2. Transcript (or reuse one)
     if args.transcript_json:
         print(f"Reusing transcript: {args.transcript_json}")
-        with open(args.transcript_json) as f:
+        with open(args.transcript_json, encoding="utf-8") as f:
             segments = json.load(f)
     else:
         engine_desc = {"cuda": "faster-whisper on NVIDIA GPU",
@@ -468,12 +472,14 @@ def main():
     # 3. Pick highlights with the local LLM. Whatever happens, free the
     # model's RAM/VRAM afterwards -- Ollama otherwise keeps it loaded for
     # minutes, which pins a low-end machine's memory even after a crash.
+    trace_dir = os.path.join(run_dir, "selection")
     try:
         if args.moment:
             print(f"Asking local LLM ({args.llm_model}) to find: \"{args.moment}\"...")
             highlights = select_moment(
                 segments, args.moment, model=args.llm_model, target_duration=args.clip_duration,
                 base_url=args.llm_base_url, think=args.think, timeout=args.llm_timeout,
+                trace_dir=trace_dir if args.codex_review else None,
             )
         else:
             print(f"Asking local LLM ({args.llm_model}) for the best {num_clips} clips...")
@@ -481,11 +487,27 @@ def main():
                 segments, model=args.llm_model, target_duration=args.clip_duration,
                 num_clips=num_clips, base_url=args.llm_base_url, think=args.think,
                 timeout=args.llm_timeout,
+                trace_dir=trace_dir if args.codex_review else None,
             )
     finally:
         unload_model(args.llm_model, args.llm_base_url)
         if args.stop_ollama:
             stop_ollama()
+
+    if args.codex_review:
+        from selection_review import review_selection, write_json
+        write_json(os.path.join(trace_dir, "source.json"), {
+            "source": os.path.abspath(source_path),
+            "size": os.path.getsize(source_path),
+            "transcript_reused": bool(args.transcript_json),
+        })
+        print("Reviewing highlights with Codex...", flush=True)
+        highlights = review_selection(
+            segments, highlights, trace_dir, args.llm_model,
+            1 if args.moment else num_clips, args.clip_duration,
+            description=args.moment or "",
+        )
+        print(f"Codex selected {len(highlights)} clips. Training record: {trace_dir}")
 
     # Clamp highlight timestamps to the source video's real duration -- the
     # LLM occasionally hallucinates a range past the end of the video, which
@@ -542,6 +564,8 @@ def main():
     print(f"\nDone. {len(results)} shorts written to {run_dir}/:")
     for path in results:
         print(f"  {path}")
+    if not results:
+        sys.exit("No clips were rendered. See the errors above.")
 
 
 if __name__ == "__main__":
