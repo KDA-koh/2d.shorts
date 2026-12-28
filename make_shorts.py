@@ -377,6 +377,8 @@ def main():
     jobs_group.add_argument("--clear-jobs", action="store_true",
                              help="Delete ALL stored jobs and their clips")
     args = parser.parse_args()
+    if args.codex_review and not 5 <= args.clip_duration <= 60:
+        parser.error("--codex-review requires --clip-duration between 5 and 60")
 
     if args.list_jobs or args.clear_job or args.clear_jobs:
         if args.list_jobs:
@@ -508,6 +510,8 @@ def main():
             description=args.moment or "",
         )
         print(f"Codex selected {len(highlights)} clips. Training record: {trace_dir}")
+        if not highlights:
+            sys.exit("Codex не одобрил ни одного момента. Замечания сохранены, монтаж пропущен.")
 
     # Clamp highlight timestamps to the source video's real duration -- the
     # LLM occasionally hallucinates a range past the end of the video, which
