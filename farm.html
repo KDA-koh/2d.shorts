@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reels Farm — студия</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #101211;
+        --panel: #191c19;
+        --border: #30352e;
+        --muted: #9ba397;
+        --green: #d5f780;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: #f1f3eb;
+        font:
+          15px/1.5 "Segoe UI",
+          sans-serif;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+      }
+      button,
+      a,
+      input,
+      select {
+        outline-offset: 4px;
+      }
+      button {
+        cursor: pointer;
+      }
+      a {
+        color: inherit;
+      }
+      header {
+        height: 84px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 40px;
+      }
+      .brand {
+        font-weight: 750;
+        font-size: 23px;
+        letter-spacing: -1px;
+      }
+      .brand b {
+        color: var(--green);
+      }
+      .local {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        margin-right: 8px;
+      }
+      main {
+        max-width: 1450px;
+        margin: auto;
+        padding: 36px 40px;
+      }
+      h1 {
+        font-size: 38px;
+        letter-spacing: -1.6px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 19px;
+        margin: 0 0 22px;
+      }
+      p {
+        color: var(--muted);
+        margin: 7px 0 24px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 390px 1fr;
+        gap: 26px;
+        margin-top: 30px;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 26px;
+      }
+      label {
+        display: block;
+        color: #dfe3d8;
+        font-size: 13px;
+        margin: 20px 0 8px;
+      }
+      input,
+      select {
+        width: 100%;
+        padding: 12px;
+        border: 1px solid #42483d;
+        border-radius: 8px;
+        background: #111410;
+        color: #edf2e7;
+      }
+      input:focus,
+      select:focus {
+        border-color: var(--green);
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      .hint {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 7px;
+      }
+      .primary {
+        background: var(--green);
+        color: #1b2510;
+        border: 0;
+        border-radius: 9px;
+        padding: 14px 18px;
+        font-weight: 700;
+        width: 100%;
+        margin-top: 24px;
+      }
+      .primary:disabled {
+        opacity: 0.5;
+        cursor: wait;
+      }
+      .secondary {
+        background: transparent;
+        color: var(--muted);
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 7px 12px;
+      }
+      .toolbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--muted);
+        font-size: 13px;
+        margin-top: 24px;
+      }
+      .error {
+        color: #ffb7a3;
+        margin-top: 14px;
+        font-size: 13px;
+      }
+      .preview-layout {
+        display: grid;
+        grid-template-columns: minmax(180px, 260px) 1fr;
+        gap: 28px;
+        align-items: start;
+      }
+      .screen {
+        background: #050605;
+        border-radius: 11px;
+        width: 100%;
+        max-height: 490px;
+        aspect-ratio: 9/16;
+      }
+      .eyebrow {
+        font-size: 11px;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        color: var(--green);
+        margin: 12px 0;
+      }
+      .spec {
+        border-top: 1px solid var(--border);
+        padding: 13px 0;
+        display: flex;
+        justify-content: space-between;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .spec strong {
+        color: #e6eadf;
+        font-weight: 500;
+      }
+      .results {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 15px;
+        margin-top: 18px;
+      }
+      .results video {
+        width: 100%;
+        border-radius: 8px;
+        max-height: 330px;
+        background: #050505;
+      }
+      .results a {
+        display: block;
+        font-size: 12px;
+        margin: 6px 0;
+        color: var(--green);
+      }
+      .history {
+        margin-top: 25px;
+      }
+      .job {
+        padding: 14px 0;
+        border-top: 1px solid var(--border);
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        align-items: center;
+      }
+      .job button {
+        text-align: left;
+        color: #e5e9dd;
+        background: none;
+        border: 0;
+        max-width: 72%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .status {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .running {
+        color: var(--green);
+      }
+      pre {
+        font:
+          12px/1.7 Consolas,
+          monospace;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 260px;
+        overflow: auto;
+        background: #0e100e;
+        padding: 15px;
+        border-radius: 8px;
+        color: #b9c3ac;
+      }
+      #progress {
+        color: var(--green);
+        font-size: 13px;
+      }
+      .hide {
+        display: none !important;
+      }
+      .loading {
+        opacity: 0.6;
+      }
+      @media (max-width: 950px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        .preview-layout {
+          grid-template-columns: 220px 1fr;
+        }
+      }
+      @media (max-width: 600px) {
+        header {
+          padding: 0 20px;
+        }
+        main {
+          padding: 24px 16px;
+        }
+        .panel {
+          padding: 20px;
+        }
+        .preview-layout {
+          grid-template-columns: 1fr;
+        }
+        .screen {
+          max-height: 450px;
+        }
+        h1 {
+          font-size: 30px;
+        }
+        .local {
+          font-size: 11px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">reels<b> / </b>farm</div>
+      <div class="local">
+        <span class="dot"></span>Локальная студия · RTX 4070
+      </div>
+    </header>
+    <main>
+      <h1>Из видео — в короткий формат.</h1>
+      <p>Выберите исходник, задайте партию и просмотрите результат.</p>
+      <div class="layout">
+        <form class="panel" id="form">
+          <h2>Новый запуск</h2>
+          <label for="source">Видео из папки input</label
+          ><select id="source">
+            <option value="">Загрузка списка…</option>
+          </select>
+          <div class="hint">
+            shorts_output / input
+            <button
+              type="button"
+              class="secondary"
+              id="refresh"
+              aria-label="Обновить список видео"
+            >
+              ↻
+            </button>
+          </div>
+          <label for="path">Или полный путь / ссылка</label
+          ><input id="path" placeholder="C:\Videos\interview.mp4" />
+          <div class="row">
+            <div>
+              <label for="count">Роликов в партии</label
+              ><input
+                id="count"
+                type="number"
+                min="1"
+                max="20"
+                value="1"
+                required
+              />
+            </div>
+            <div>
+              <label for="duration">Длительность, сек.</label
+              ><input
+                id="duration"
+                type="number"
+                min="5"
+                max="180"
+                value="8"
+                required
+              />
+            </div>
+          </div>
+          <div class="hint">
+            Модель подбирает примерную длину. Итог проверяется после монтажа.
+          </div>
+          <label for="reframe">Кадрирование</label
+          ><select id="reframe">
+            <option value="blur_letterbox">Полный кадр + размытый фон</option>
+            <option value="hybrid">Автоматическое</option>
+            <option value="smart_crop">Крупный план с поиском лица</option>
+          </select>
+          <label for="captions">Субтитры</label
+          ><select id="captions">
+            <option value="animated">С подсветкой слов</option>
+            <option value="simple">Обычные</option>
+          </select>
+          <label
+            ><input
+              id="codex"
+              type="checkbox"
+              checked
+              style="width: auto; margin-right: 8px"
+            />
+            Проверять отбор через Codex</label
+          >
+          <div class="hint">
+            Расшифровка и отбор Gemma передаются Codex. Исходный ответ и
+            исправления сохраняются локально для дообучения.
+          </div>
+          <details>
+            <summary>Модель и дополнительные настройки</summary>
+            <label for="model">Модель Ollama</label
+            ><input
+              id="model"
+              value="hf.co/OBLITERATUS/Gemma-4-12B-OBLITERATED:latest"
+              required
+            />
+            <label for="whisper">Whisper</label
+            ><select id="whisper">
+              <option>small</option>
+              <option>medium</option>
+              <option>large-v3</option>
+            </select>
+            <label for="transcript">Готовая расшифровка JSON</label
+            ><input
+              id="transcript"
+              placeholder="Полный путь к transcript.json"
+            />
+            <div class="hint">
+              Используйте расшифровку только от выбранного исходника.
+            </div>
+          </details>
+          <button class="primary" id="start" type="submit">
+            Запустить обработку ↗
+          </button>
+          <div id="error" class="error" role="alert"></div>
+          <div id="progress" aria-live="polite"></div>
+        </form>
+        <section>
+          <div class="panel">
+            <div class="toolbar">
+              <h2 id="preview-title">Первый результат</h2>
+              <span class="status" id="badge">Превью</span>
+            </div>
+            <div id="initial" class="preview-layout">
+              <video
+                class="screen"
+                controls
+                preload="metadata"
+                src="/preview"
+              ></video>
+              <div>
+                <div class="eyebrow">Пробный запуск</div>
+                <h2>Посмотрите первый ролик</h2>
+                <p>
+                  Проверьте начало и конец фразы, звук, субтитры и положение
+                  героя в кадре.
+                </p>
+                <div class="spec">
+                  <span>Формат</span><strong>1080 × 1920</strong>
+                </div>
+                <div class="spec">
+                  <span>Длительность</span><strong>5,54 секунды</strong>
+                </div>
+                <div class="spec">
+                  <span>Отбор</span><strong>Gemma 4 · 12B</strong>
+                </div>
+                <a href="/preview" download="first_preview.mp4"
+                  >Скачать MP4 ↓</a
+                >
+              </div>
+            </div>
+            <div id="results" class="results hide"></div>
+            <div id="job-view" class="hide">
+              <p id="job-note"></p>
+              <details open>
+                <summary>Журнал обработки</summary>
+                <pre id="log"></pre>
+              </details>
+              <div id="records"></div>
+            </div>
+          </div>
+          <div class="panel history">
+            <div class="toolbar">
+              <h2>История запусков</h2>
+              <span id="job-count" class="status"></span>
+            </div>
+            <div id="jobs"><p>Загрузка…</p></div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let selected = null,
+        busy = false;
+      const names = {
+        running: "Обработка",
+        done: "Завершено",
+        failed: "Ошибка",
+      };
+      async function api(url, opts) {
+        const r = await fetch(url, opts);
+        const j = await r.json();
+        if (!r.ok) throw Error(j.error || "Ошибка сервера");
+        return j;
+      }
+      async function library() {
+        try {
+          const old = $("source").value;
+          const j = await api("/api/library");
+          $("source").replaceChildren();
+          const blank = new Option("Выберите видео", "");
+          $("source").add(blank);
+          for (const f of j.files) $("source").add(new Option(f.name, f.path));
+          $("source").value = old || j.files[0]?.path || "";
+        } catch (e) {
+          $("error").textContent = e.message;
+        }
+      }
+      function stage(log) {
+        if (
+          /Reviewing highlights with Codex/.test(log) &&
+          !/Codex selected/.test(log)
+        )
+          return "Редакторская проверка · Codex";
+        if (/burning captions/.test(log)) return "Добавление субтитров";
+        if (/reframing/.test(log)) return "Вертикальный монтаж";
+        if (/Asking local LLM/.test(log)) return "Отбор моментов · Gemma";
+        return "Подготовка и распознавание речи";
+      }
+      async function showJob(id) {
+        selected = id;
+        $("initial").classList.add("hide");
+        $("job-view").classList.remove("hide");
+        await detail();
+      }
+      async function detail() {
+        if (!selected) return;
+        const j = await api("/api/job?id=" + encodeURIComponent(selected));
+        $("preview-title").textContent = "Результаты запуска";
+        $("badge").textContent = names[j.status] || j.status;
+        $("log").textContent = j.log || "Подготовка…";
+        $("job-note").textContent =
+          j.status === "running"
+            ? stage(j.log)
+            : j.status === "failed"
+              ? "Обработка остановилась с ошибкой. Подробности в журнале."
+              : j.clips.length
+                ? "Ролики готовы к просмотру."
+                : "Задание завершилось без роликов. Проверьте журнал.";
+        const records = $("records");
+        records.replaceChildren();
+        for (const f of j.selection_records || []) {
+          const a = document.createElement("a");
+          a.href =
+            "/clips/" + f.rel.split("/").map(encodeURIComponent).join("/");
+          a.download = f.name;
+          a.textContent =
+            {
+              "local_selection.json": "Отбор Gemma",
+              "codex_selection.json": "Исправления Codex",
+              "training_pair.jsonl": "Пара для обучения",
+              "record.json": "Метаданные",
+            }[f.name] + " ↓";
+          a.style.cssText =
+            "display:inline-block;margin:12px 16px 0 0;font-size:12px;color:var(--green)";
+          records.append(a);
+        }
+        const result = $("results");
+        result.classList.toggle("hide", !j.clips.length);
+        if (result.dataset.key !== j.id + ":" + j.clips.length) {
+          result.replaceChildren();
+          for (const c of j.clips) {
+            const box = document.createElement("div"),
+              v = document.createElement("video"),
+              a = document.createElement("a");
+            v.src =
+              "/clips/" + c.rel.split("/").map(encodeURIComponent).join("/");
+            v.controls = true;
+            v.preload = "metadata";
+            a.href = v.src;
+            a.download = c.name;
+            a.textContent = "Скачать " + c.name;
+            box.append(v, a);
+            result.append(box);
+          }
+          result.dataset.key = j.id + ":" + j.clips.length;
+        }
+      }
+      async function poll() {
+        try {
+          const j = await api("/api/jobs");
+          busy = j.jobs.some((x) => x.status === "running");
+          $("start").disabled = busy;
+          $("start").textContent = busy
+            ? "Идёт обработка…"
+            : "Запустить обработку ↗";
+          $("job-count").textContent = j.jobs.length + " заданий";
+          $("jobs").replaceChildren();
+          if (!j.jobs.length) {
+            const p = document.createElement("p");
+            p.textContent = "Запусков пока нет.";
+            $("jobs").append(p);
+          }
+          for (const x of j.jobs) {
+            const row = document.createElement("div"),
+              button = document.createElement("button"),
+              status = document.createElement("span");
+            row.className = "job";
+            button.textContent = x.title.split(/[\\/]/).pop();
+            button.onclick = () =>
+              showJob(x.id).catch((e) => ($("error").textContent = e.message));
+            status.textContent = names[x.status];
+            status.className = "status " + x.status;
+            row.append(button, status);
+            $("jobs").append(row);
+          }
+          if (selected) await detail();
+          $("progress").textContent = busy
+            ? "Задание выполняется на локальном компьютере."
+            : "";
+        } catch (e) {
+          $("error").textContent = "Нет связи с сервером. " + e.message;
+        }
+      }
+      $("form").onsubmit = async (e) => {
+        e.preventDefault();
+        $("error").textContent = "";
+        const input = $("path").value.trim() || $("source").value;
+        if (!input) {
+          $("error").textContent = "Выберите видео или укажите путь.";
+          return;
+        }
+        $("start").disabled = true;
+        try {
+          const j = await api("/api/start", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              input,
+              codex_review: $("codex").checked,
+              selection: "num",
+              num_clips: +$("count").value,
+              clip_duration: +$("duration").value,
+              reframe_mode: $("reframe").value,
+              caption_style: $("captions").value,
+              llm_model: $("model").value,
+              whisper_model: $("whisper").value,
+              transcript_json: $("transcript").value.trim(),
+              llm_timeout: 1200,
+            }),
+          });
+          await showJob(j.job_id);
+          await poll();
+        } catch (e) {
+          $("error").textContent = e.message;
+          $("start").disabled = busy;
+        }
+      };
+      $("refresh").onclick = library;
+      library();
+      poll();
+      setInterval(poll, 3000);
+    </script>
+  </body>
+</html>
