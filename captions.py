@@ -20,6 +20,7 @@ Usage:
 """
 
 import argparse
+import os
 import json
 import re
 import shutil
@@ -185,15 +186,16 @@ def _burn_ffmpeg():
 
 def burn_captions(video_path: str, ass_path: str, output_path: str, ffmpeg_bin: str = "ffmpeg"):
     """Burns the .ass subtitle file into the video using ffmpeg/libass."""
-    escaped = ass_path.replace("\\", "\\\\").replace(":", "\\:")
+    ass_path = os.path.abspath(ass_path)
+    escaped = os.path.basename(ass_path).replace("'", "'\\''")
     cmd = [
-        ffmpeg_bin, "-y", "-i", video_path,
-        "-vf", f"ass={escaped}",
+        ffmpeg_bin, "-y", "-i", os.path.abspath(video_path),
+        "-vf", f"ass='{escaped}'",
         "-c:v", "libx264", "-c:a", "copy",
         "-loglevel", "error",
-        output_path,
+        os.path.abspath(output_path),
     ]
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True, cwd=os.path.dirname(ass_path))
 
 
 def add_captions(video_path, transcript_segments, clip_start, clip_end, output_path,
