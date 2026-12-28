@@ -43,6 +43,7 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 # job_id -> dict(status, proc, log_path, out_dir, cmd, started, finished, returncode, title)
 JOBS = {}
 JOBS_LOCK = threading.Lock()
+START_LOCK = threading.Lock()
 
 
 def sh_quote(parts):
@@ -75,6 +76,10 @@ def build_command(opts, out_dir):
         argv += ["--llm-timeout", str(int(opts["llm_timeout"]))]
     if opts.get("think"):
         argv += ["--think"]
+    if opts.get("transcript_json"):
+        argv += ["--transcript-json", opts["transcript_json"]]
+    if opts.get("codex_review"):
+        argv += ["--codex-review"]
 
     is_url = opts["input"].startswith("http://") or opts["input"].startswith("https://")
     cookies = default_cookies()
@@ -194,6 +199,15 @@ def find_clips(out_dir):
 
 
 def job_public(job):
+    records = []
+    for root, dirs, files in os.walk(job["out_dir"]):
+        if os.path.basename(root) == "selection":
+            records.extend({
+                "name": name,
+                "rel": os.path.relpath(os.path.join(root, name), JOBS_DIR).replace(os.sep, "/"),
+            } for name in sorted(files)
+                if name in ("local_selection.json", "codex_selection.json",
+                            "training_pair.jsonl", "record.json"))
     return {
         "id": job["id"],
         "status": job["status"],
@@ -203,6 +217,7 @@ def job_public(job):
         "finished": job["finished"],
         "returncode": job["returncode"],
         "clips": find_clips(job["out_dir"]) if job["status"] != "running" else [],
+        "selection_records": records,
     }
 
 
@@ -287,7 +302,18 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
 
         if path == "/":
+            with open(os.path.join(APP_DIR, "farm.html"), encoding="utf-8") as page:
+                self._send(200, page.read(), "text/html; charset=utf-8")
+        elif path == "/classic":
             self._send(200, INDEX_HTML, "text/html; charset=utf-8")
+        elif path == "/api/library":
+            folder = os.path.join(APP_DIR, "shorts_output", "input")
+            files = [{"name": f, "path": os.path.join(folder, f)}
+                     for f in sorted(os.listdir(folder))] if os.path.isdir(folder) else []
+            self._json(200, {"files": [f for f in files if
+                os.path.splitext(f["name"])[1].lower() in (".mp4", ".mkv", ".mov", ".webm")]})
+        elif path == "/preview":
+            self._serve_clip("first_preview.mp4", os.path.join(APP_DIR, "shorts_output"))
         elif path == "/api/jobs":
             with JOBS_LOCK:
                 # forget jobs whose folder was deleted behind our back
@@ -312,10 +338,10 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._json(404, {"error": "not found"})
 
-    def _serve_clip(self, rel):
+    def _serve_clip(self, rel, directory=JOBS_DIR):
         rel = rel.lstrip("/")
-        full = os.path.realpath(os.path.join(JOBS_DIR, rel))
-        base = os.path.realpath(JOBS_DIR)
+        full = os.path.realpath(os.path.join(directory, rel))
+        base = os.path.realpath(directory)
         # commonpath instead of startswith: startswith(base) also matched
         # sibling paths like <base>_evil/
         if os.path.commonpath([full, base]) != base or not os.path.isfile(full):
@@ -382,7 +408,23 @@ class Handler(BaseHTTPRequestHandler):
         if not opts.get("input"):
             return self._json(400, {"error": "input (URL or uploaded file path) is required"})
         try:
-            jid = start_job(opts)
+            if not isinstance(opts["input"], str):
+                raise ValueError("Укажите путь к видео.")
+            if not opts["input"].startswith(("http://", "https://")) and not os.path.isfile(opts["input"]):
+                raise ValueError("Файл видео не найден.")
+            if not 1 <= int(opts.get("num_clips") or 3) <= 20:
+                raise ValueError("Количество роликов должно быть от 1 до 20.")
+            if not 5 <= int(opts.get("clip_duration") or 60) <= 180:
+                raise ValueError("Длительность должна быть от 5 до 180 секунд.")
+            if opts.get("transcript_json") and not os.path.isfile(opts["transcript_json"]):
+                raise ValueError("Файл расшифровки не найден.")
+        except (ValueError, TypeError) as e:
+            return self._json(400, {"error": str(e)})
+        try:
+            with START_LOCK:
+                if any(j["status"] == "running" for j in JOBS.values()):
+                    return self._json(409, {"error": "Дождитесь завершения текущего задания."})
+                jid = start_job(opts)
         except Exception as e:
             return self._json(500, {"error": str(e)})
         self._json(200, {"job_id": jid})
@@ -1090,8 +1132,8 @@ setInterval(()=>{ if(!pollTimer) loadJobs(); }, 8000);
 
 def main():
     load_existing_jobs()
-    httpd = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    print(f"Make Shorts WebUI listening on http://0.0.0.0:{PORT}")
+    httpd = ThreadingHTTPServer((os.environ.get("HOST", "127.0.0.1"), PORT), Handler)
+    print(f"Make Shorts WebUI listening on http://{httpd.server_address[0]}:{PORT}")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
