@@ -158,6 +158,11 @@ def build_prompt(transcript_segments, target_duration=60, num_clips=3) -> str:
         for seg in transcript_segments
     ]
     transcript_text = "\n".join(lines)
+    duration_rule = (
+        f"Run {max(5, target_duration * .75):g}–{target_duration:g} seconds, "
+        "never longer than the target"
+        if target_duration > 10 else f"Run roughly {target_duration} seconds"
+    )
 
     return f"""You are selecting the best short-form clip segments from a video transcript for vertical social media (TikTok/Reels/Shorts).
 
@@ -165,7 +170,8 @@ Transcript (timestamps in seconds):
 {transcript_text}
 
 Pick the {num_clips} most engaging, self-contained segments. Each should:
-- Run roughly {target_duration} seconds (a complete thought: a hook, a story, a punchline, a strong claim)
+- {duration_rule} (a complete thought: a hook, a story, a punchline, a strong claim)
+- Use transcript boundaries and avoid overlapping intervals
 - Make sense without the rest of the video
 - Be ranked by how likely it is to grab attention in the first 3 seconds
 
