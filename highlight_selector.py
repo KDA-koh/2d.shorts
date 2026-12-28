@@ -40,6 +40,7 @@ import json
 import os
 import re
 import socket
+from pathlib import Path
 import subprocess
 import urllib.error
 import urllib.request
@@ -240,13 +241,23 @@ Respond with ONLY a JSON array containing exactly ONE entry, no other text, no m
 ]"""
 
 
-def _ask_for_clips(prompt, model, base_url, think, timeout, attempts=2):
+def _ask_for_clips(prompt, model, base_url, think, timeout, attempts=2, trace_dir=None):
     """Runs the prompt and parses the JSON answer, retrying once if the model
     produced malformed JSON -- small models flub the format occasionally, and
     a fresh sample is usually all it takes."""
     last_err = None
+    if trace_dir:
+        Path(trace_dir).mkdir(parents=True, exist_ok=True)
+        Path(trace_dir, "local_prompt.txt").write_text(prompt, encoding="utf-8")
+        Path(trace_dir, "local_request.json").write_text(json.dumps({
+            "model": model, "base_url": base_url, "think": think,
+            "temperature": 0.4,
+            "num_ctx": min(len(prompt.encode("utf-8")) // 3 + 4096, 32768),
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
     for attempt in range(1, attempts + 1):
         raw = call_local_llm(prompt, model, base_url, timeout=timeout, think=think)
+        if trace_dir:
+            Path(trace_dir, f"local_raw_{attempt}.txt").write_text(raw, encoding="utf-8")
         cleaned = _strip_thinking_block(raw)
         cleaned = _strip_markdown_fence(cleaned)
         cleaned = _extract_json_array(cleaned)
@@ -268,13 +279,13 @@ def _ask_for_clips(prompt, model, base_url, think, timeout, attempts=2):
 
 def select_moment(transcript_segments, description, model="gemma4:12b",
                    target_duration=60, base_url="http://localhost:11434", think=False,
-                   timeout=DEFAULT_TIMEOUT):
+                   timeout=DEFAULT_TIMEOUT, trace_dir=None):
     """Returns a single-item list with the {start, end, reason} dict for the
     one moment the person described, instead of a ranked list of N clips."""
     if is_thinking_model(model):
         think = True  # R1 models emit nothing useful without thinking
     prompt = build_moment_prompt(transcript_segments, description, target_duration)
-    clips = _ask_for_clips(prompt, model, base_url, think, timeout)
+    clips = _ask_for_clips(prompt, model, base_url, think, timeout, trace_dir=trace_dir)
 
     if len(clips) == 0:
         raise RuntimeError("Model didn't find a matching moment.")
@@ -285,12 +296,12 @@ def select_moment(transcript_segments, description, model="gemma4:12b",
 def select_highlights(transcript_segments, model="gemma4:12b",
                        target_duration=60, num_clips=3,
                        base_url="http://localhost:11434", think=False,
-                       timeout=DEFAULT_TIMEOUT):
+                       timeout=DEFAULT_TIMEOUT, trace_dir=None):
     """Returns a list of {start, end, reason} dicts picked by the local model."""
     if is_thinking_model(model):
         think = True  # R1 models emit nothing useful without thinking
     prompt = build_prompt(transcript_segments, target_duration, num_clips)
-    clips = _ask_for_clips(prompt, model, base_url, think, timeout)
+    clips = _ask_for_clips(prompt, model, base_url, think, timeout, trace_dir=trace_dir)
 
     # Models occasionally return more entries than asked for -- since the
     # prompt asks for them ranked best-first, keep the top num_clips.
