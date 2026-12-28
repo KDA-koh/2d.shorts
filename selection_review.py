@@ -152,10 +152,11 @@ def review_selection(segments, local_clips, trace_dir, model, count, duration,
         command = [codex_executable(), "exec", "--ephemeral", "--no-subagents",
                    "--sandbox", "read-only", "--output-schema",
                    str((directory / "codex_schema.json").resolve()),
-                   "--output-last-message", str(output.resolve()), "-"]
+                   "--output-last-message", str(output.resolve())]
         for asset in candidate_assets or []:
             if asset.get("sheet"):
-                command[-1:-1] = ["--image", str(Path(asset["sheet"]).resolve())]
+                command += ["--image", str(Path(asset["sheet"]).resolve())]
+        command += ["--", "-"]
         result = subprocess.run(command, input=prompt, text=True, encoding="utf-8",
                                 errors="replace", capture_output=True, timeout=timeout)
         if result.returncode or not output.exists():
