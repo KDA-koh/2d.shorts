@@ -80,6 +80,8 @@ def build_command(opts, out_dir):
         argv += ["--transcript-json", opts["transcript_json"]]
     if opts.get("codex_review"):
         argv += ["--codex-review"]
+    if opts.get("av_analysis"):
+        argv += ["--av-analysis"]
 
     is_url = opts["input"].startswith("http://") or opts["input"].startswith("https://")
     cookies = default_cookies()
@@ -209,6 +211,8 @@ def job_public(job):
             } for name in sorted(files)
                 if name in ("local_selection.json", "codex_selection.json",
                             "codex_reviews.json", "review_pairs.jsonl",
+                            "av_context.json", "candidate_media.json",
+                            "multimodal_pairs.jsonl", "render_plan.json", "source.json",
                             "training_pair.jsonl", "record.json"))
         if os.path.basename(root) == "selection" and "codex_reviews.json" in files:
             try:
@@ -227,6 +231,7 @@ def job_public(job):
         "clips": find_clips(job["out_dir"]) if job["status"] != "running" else [],
         "selection_records": records,
         "reviews": review,
+        "codex_review": "--codex-review" in job["cmd"],
     }
 
 

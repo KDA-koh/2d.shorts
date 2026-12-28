@@ -355,8 +355,8 @@
             </div>
           </div>
           <div class="hint">
-            По умолчанию 10 кандидатов по 45–60 секунд. После проверки создаются
-            только одобренные ролики.
+            По умолчанию 10 кандидатов по 45–60 секунд. Проверку Codex можно
+            включить перед монтажом.
           </div>
           <label for="reframe">Кадрирование</label
           ><select id="reframe">
@@ -373,25 +373,36 @@
             ><input
               id="codex"
               type="checkbox"
-              disabled
               checked
               style="width: auto; margin-right: 8px"
             />
-            Gemma → проверка Codex → монтаж одобренных</label
+            Проверять кандидаты через Codex</label
           >
           <div class="hint">
-            Расшифровка и отбор Gemma передаются Codex. Исходный ответ,
-            исправления и замечания по всем кандидатам сохраняются локально для
-            дообучения.
+            Настройка применяется при запуске задания. При включении Codex
+            проверяет кадры и аудиоконтекст. При выключении все предложения
+            Gemma сразу идут на монтаж. Исходный ответ Gemma сохраняется в
+            каждом режиме. Исправления и замечания для обучения сохраняются при
+            включённой проверке.
+          </div>
+          <label
+            ><input
+              id="av-analysis"
+              type="checkbox"
+              checked
+              style="width: auto; margin-right: 8px"
+            />
+            Смотреть видео и слушать звук</label
+          >
+          <div class="hint">
+            Gemma анализирует кадры и оригинальный звук каждого 30-секундного
+            окна. При проверке Codex получает кадры кандидатов и звуковые
+            наблюдения.
           </div>
           <details>
             <summary>Модель и дополнительные настройки</summary>
             <label for="model">Модель Ollama</label
-            ><input
-              id="model"
-              value="hf.co/OBLITERATUS/Gemma-4-12B-OBLITERATED:latest"
-              required
-            />
+            ><input id="model" value="gemma4:12b" required />
             <label for="whisper">Whisper</label
             ><select id="whisper">
               <option>small</option>
@@ -480,6 +491,16 @@
         done: "Завершено",
         failed: "Ошибка",
       };
+      const reviewPreference = localStorage.getItem("reels-farm.codex-review");
+      if (reviewPreference !== null) {
+        $("codex").checked = reviewPreference === "true";
+      }
+      $("codex").addEventListener("change", () => {
+        localStorage.setItem(
+          "reels-farm.codex-review",
+          String($("codex").checked),
+        );
+      });
       async function api(url, opts) {
         const r = await fetch(url, opts);
         const j = await r.json();
@@ -508,6 +529,11 @@
         if (/burning captions/.test(log)) return "Добавление субтитров";
         if (/reframing/.test(log)) return "Вертикальный монтаж";
         if (/Asking local LLM/.test(log)) return "Отбор моментов · Gemma";
+        const windows = [...log.matchAll(/AV window (\d+)\/(\d+)/g)];
+        if (windows.length) {
+          const last = windows[windows.length - 1];
+          return "Gemma смотрит и слушает · окно " + last[1] + " из " + last[2];
+        }
         return "Подготовка и распознавание речи";
       }
       async function showJob(id) {
@@ -520,7 +546,9 @@
         if (!selected) return;
         const j = await api("/api/job?id=" + encodeURIComponent(selected));
         $("preview-title").textContent = "Результаты запуска";
-        $("badge").textContent = names[j.status] || j.status;
+        $("badge").textContent =
+          (names[j.status] || j.status) +
+          (j.codex_review ? " · Codex" : " · Прямой монтаж");
         $("log").textContent = j.log || "Подготовка…";
         $("job-note").textContent =
           j.status === "running"
@@ -582,6 +610,11 @@
               "codex_selection.json": "Исправления Codex",
               "training_pair.jsonl": "Пара для обучения",
               "record.json": "Метаданные",
+              "render_plan.json": "План прямого монтажа",
+              "source.json": "Настройки запуска",
+              "av_context.json": "Визуальная и звуковая карта",
+              "candidate_media.json": "Медиа кандидатов",
+              "multimodal_pairs.jsonl": "Мультимодальные пары для обучения",
               "codex_reviews.json": "Все замечания Codex",
               "review_pairs.jsonl": "Кандидаты и исправления",
             }[f.name] + " ↓";
@@ -661,7 +694,8 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               input,
-              codex_review: true,
+              codex_review: $("codex").checked,
+              av_analysis: $("av-analysis").checked,
               selection: "num",
               num_clips: +$("count").value,
               clip_duration: +$("duration").value,

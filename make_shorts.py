@@ -40,6 +40,7 @@ Usage:
 import argparse
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -193,6 +194,23 @@ def extract_subclip(source_path: str, start: float, end: float, out_path: str):
         out_path,
     ]
     subprocess.run(cmd, check=True)
+
+
+def fit_local_clip(clip, source_duration, target_duration):
+    """Keep the proposed event centered while fitting the selected duration range."""
+    reported_start, reported_end = float(clip["start"]), float(clip["end"])
+    if not math.isfinite(reported_start) or not math.isfinite(reported_end):
+        raise ValueError("Non-finite local timestamps; original selection was saved.")
+    core_start, core_end = max(0, reported_start), min(reported_end, source_duration)
+    if core_start >= core_end:
+        raise ValueError("Local candidate is outside the source video.")
+    minimum = 5 if target_duration <= 10 else target_duration * .75
+    wanted = min(source_duration, max(minimum, min(core_end - core_start, target_duration)))
+    if target_duration == 60:
+        wanted = min(wanted, 59.9)  # Allow for frame/audio packet rounding below one minute.
+    center = (core_start + core_end) / 2
+    start = max(0, min(center - wanted / 2, source_duration - wanted))
+    return {**clip, "start": round(start, 3), "end": round(start + wanted, 3)}
 
 
 def check_dependency(name: str, hint: str):
@@ -359,6 +377,8 @@ def main():
                               "(still needs the source video for cropping clips out of)")
     parser.add_argument("--codex-review", action="store_true",
                         help="Review local selection with Codex and save training pairs")
+    parser.add_argument("--av-analysis", action="store_true",
+                        help="Analyze video frames and native audio with multimodal Gemma")
     parser.add_argument("--keep-temp", action="store_true",
                          help="Don't delete the working directory when done")
     parser.add_argument("--cookies", default=None,
@@ -377,8 +397,8 @@ def main():
     jobs_group.add_argument("--clear-jobs", action="store_true",
                              help="Delete ALL stored jobs and their clips")
     args = parser.parse_args()
-    if args.codex_review and not 5 <= args.clip_duration <= 60:
-        parser.error("--codex-review requires --clip-duration between 5 and 60")
+    if (args.codex_review or args.av_analysis) and not 5 <= args.clip_duration <= 60:
+        parser.error("Multimodal/review mode requires --clip-duration between 5 and 60")
 
     if args.list_jobs or args.clear_job or args.clear_jobs:
         if args.list_jobs:
@@ -475,13 +495,27 @@ def main():
     # model's RAM/VRAM afterwards -- Ollama otherwise keeps it loaded for
     # minutes, which pins a low-end machine's memory even after a crash.
     trace_dir = os.path.join(run_dir, "selection")
+    media_context = None
+    candidate_assets = None
     try:
-        if args.moment:
+        if args.av_analysis:
+            from audiovisual import analyze_video, select_av_highlights, candidate_media
+            media_context = analyze_video(
+                source_path, probe_duration(source_path), segments, trace_dir,
+                args.llm_model, args.llm_base_url)
+            print(f"Asking local LLM ({args.llm_model}) for {num_clips} audiovisual highlights...", flush=True)
+            highlights = select_av_highlights(
+                segments, media_context, args.llm_model, num_clips, args.clip_duration,
+                trace_dir, args.llm_base_url, description=args.moment or "")
+            if args.codex_review:
+                candidate_assets = candidate_media(
+                    source_path, highlights, trace_dir, media_context["duration"])
+        elif args.moment:
             print(f"Asking local LLM ({args.llm_model}) to find: \"{args.moment}\"...")
             highlights = select_moment(
                 segments, args.moment, model=args.llm_model, target_duration=args.clip_duration,
                 base_url=args.llm_base_url, think=args.think, timeout=args.llm_timeout,
-                trace_dir=trace_dir if args.codex_review else None,
+                trace_dir=trace_dir,
             )
         else:
             print(f"Asking local LLM ({args.llm_model}) for the best {num_clips} clips...")
@@ -489,35 +523,47 @@ def main():
                 segments, model=args.llm_model, target_duration=args.clip_duration,
                 num_clips=num_clips, base_url=args.llm_base_url, think=args.think,
                 timeout=args.llm_timeout,
-                trace_dir=trace_dir if args.codex_review else None,
+                trace_dir=trace_dir,
             )
     finally:
         unload_model(args.llm_model, args.llm_base_url)
         if args.stop_ollama:
             stop_ollama()
 
+    from selection_review import review_selection, write_json
+    write_json(os.path.join(trace_dir, "local_selection.json"), highlights)
+    write_json(os.path.join(trace_dir, "transcript.json"), segments)
+    write_json(os.path.join(trace_dir, "source.json"), {
+        "source": os.path.abspath(source_path),
+        "size": os.path.getsize(source_path),
+        "transcript_reused": bool(args.transcript_json),
+        "codex_review_enabled": args.codex_review,
+        "av_analysis_enabled": args.av_analysis,
+    })
     if args.codex_review:
-        from selection_review import review_selection, write_json
-        write_json(os.path.join(trace_dir, "source.json"), {
-            "source": os.path.abspath(source_path),
-            "size": os.path.getsize(source_path),
-            "transcript_reused": bool(args.transcript_json),
-        })
         print("Reviewing highlights with Codex...", flush=True)
         highlights = review_selection(
             segments, highlights, trace_dir, args.llm_model,
             1 if args.moment else num_clips, args.clip_duration,
             description=args.moment or "",
+            media_context=media_context, candidate_assets=candidate_assets,
         )
         print(f"Codex selected {len(highlights)} clips. Training record: {trace_dir}")
         if not highlights:
             sys.exit("Codex не одобрил ни одного момента. Замечания сохранены, монтаж пропущен.")
+    else:
+        print(f"Codex review disabled. Rendering all {len(highlights)} proposed clips.", flush=True)
 
     # Clamp highlight timestamps to the source video's real duration -- the
     # LLM occasionally hallucinates a range past the end of the video, which
     # would otherwise produce an empty/corrupt clip and crash deep inside
     # the reframing step with a confusing error.
     source_duration = probe_duration(source_path)
+    if not args.codex_review:
+        render_plan = [
+            fit_local_clip(clip, source_duration, args.clip_duration) for clip in highlights]
+        write_json(os.path.join(trace_dir, "render_plan.json"), render_plan)
+        highlights = render_plan
     valid_highlights = []
     for clip in highlights:
         # The LLM sometimes returns timestamps as strings ("12.4") or leaves
@@ -570,6 +616,8 @@ def main():
         print(f"  {path}")
     if not results:
         sys.exit("No clips were rendered. See the errors above.")
+    if not args.codex_review and len(results) != len(valid_highlights):
+        sys.exit(f"Rendered {len(results)} of {len(valid_highlights)} proposed clips. See the errors above.")
 
 
 if __name__ == "__main__":

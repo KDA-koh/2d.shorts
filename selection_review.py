@@ -28,7 +28,7 @@ def codex_executable():
         return str(candidates[0])
     raise RuntimeError("Codex CLI не найден. Установите Codex или задайте CODEX_BIN.")
 
-def validate_reviews(response, segments, candidate_count, low, high):
+def validate_reviews(response, segments, candidate_count, low, high, source_duration=None):
     reviews = response.get("reviews")
     if not isinstance(reviews, list) or len(reviews) != candidate_count:
         raise ValueError("Codex должен проверить каждый предложенный момент.")
@@ -57,7 +57,8 @@ def validate_reviews(response, segments, candidate_count, low, high):
             continue
         if (type(start) not in (int, float) or type(end) not in (int, float)
                 or not math.isfinite(start) or not math.isfinite(end)
-                or start not in starts or end not in ends
+                or (source_duration is None and (start not in starts or end not in ends))
+                or (source_duration is not None and end > source_duration)
                 or start < 0 or not low <= end - start <= high
                 or any(start < c["end"] and end > c["start"] for c in accepted)):
             raise ValueError("Одобренные моменты имеют неверные границы или пересекаются.")
@@ -66,7 +67,7 @@ def validate_reviews(response, segments, candidate_count, low, high):
 
 
 def review_selection(segments, local_clips, trace_dir, model, count, duration,
-                     description="", timeout=1200):
+                     description="", timeout=1200, media_context=None, candidate_assets=None):
     directory = Path(trace_dir)
     directory.mkdir(parents=True, exist_ok=True)
     write_json(directory / "local_selection.json", local_clips)
@@ -80,6 +81,7 @@ def review_selection(segments, local_clips, trace_dir, model, count, duration,
         "transcript_sha256": hashlib.sha256(
             json.dumps(segments, sort_keys=True).encode()).hexdigest(),
         "status": "reviewing", "human_approved": False,
+        "modalities": media_context["modalities"] if media_context else ["transcript"],
     }
     write_json(directory / "record.json", metadata)
     try:
@@ -109,6 +111,24 @@ def review_selection(segments, local_clips, trace_dir, model, count, duration,
             + json.dumps(compact, ensure_ascii=False)
             + "\nCANDIDATES\n" + json.dumps(candidates, ensure_ascii=False)
         )
+        if media_context:
+            prompt = prompt.replace(
+                "start бери только из start сегментов, end только из end сегментов.",
+                "Выбирай границы по видео и развитию действия, в том числе в паузах без речи.")
+            prompt += (
+                "\nMULTIMODAL REVIEW\n"
+                "Посмотри приложенные листы кадров каждого кандидата. "
+                "На листах абсолютные таймкоды; порядок слева направо, сверху вниз. "
+                "Проверь видимое действие, динамику, завязку и развязку. "
+                "Учитывай звуковые наблюдения Gemma, полученные из настоящего аудио "
+                "синхронно с кадрами. Не отклоняй экшен только из-за отсутствия реплик. "
+                "Если у кандидата указан error и отсутствуют кадры, отклони его. "
+                "Отрази визуальные и звуковые основания в remarks. "
+                f"Границы видео: 0–{media_context['duration']} секунд.\n"
+                + json.dumps(media_context["windows"], ensure_ascii=False)
+                + "\nCANDIDATE_MEDIA\n"
+                + json.dumps(candidate_assets, ensure_ascii=False)
+            )
         (directory / "codex_prompt.txt").write_text(prompt, encoding="utf-8")
         properties = {
             "candidate_id": {"type": "integer"},
@@ -133,12 +153,20 @@ def review_selection(segments, local_clips, trace_dir, model, count, duration,
                    "--sandbox", "read-only", "--output-schema",
                    str((directory / "codex_schema.json").resolve()),
                    "--output-last-message", str(output.resolve()), "-"]
+        for asset in candidate_assets or []:
+            if asset.get("sheet"):
+                command[-1:-1] = ["--image", str(Path(asset["sheet"]).resolve())]
         result = subprocess.run(command, input=prompt, text=True, encoding="utf-8",
                                 errors="replace", capture_output=True, timeout=timeout)
         if result.returncode or not output.exists():
             raise RuntimeError("Codex завершился с ошибкой. " + result.stderr[-1500:])
         response = json.loads(output.read_text(encoding="utf-8"))
-        accepted = validate_reviews(response, segments, len(local_clips), low, high)
+        accepted = validate_reviews(
+            response, segments, len(local_clips), low, high,
+            source_duration=media_context["duration"] if media_context else None)
+        missing_media = {a["candidate_id"] for a in candidate_assets or [] if not a.get("sheet")}
+        if any(r["approved"] and r["candidate_id"] in missing_media for r in response["reviews"]):
+            raise ValueError("Codex approved a candidate without visual evidence")
         write_json(directory / "codex_reviews.json", response["reviews"])
         write_json(directory / "codex_selection.json", accepted)
         pairs = [{
@@ -146,6 +174,8 @@ def review_selection(segments, local_clips, trace_dir, model, count, duration,
             "original": local_clips[review["candidate_id"] - 1],
             "corrected": review,
             "metadata": {"human_approved": False, "reviewer": "codex-cli",
+                         "media_manifest": "av_context.json" if media_context else None,
+                         "candidate_media": "candidate_media.json" if candidate_assets else None,
                          "transcript_sha256": metadata["transcript_sha256"]},
         } for review in response["reviews"]]
         (directory / "review_pairs.jsonl").write_text(
@@ -156,11 +186,50 @@ def review_selection(segments, local_clips, trace_dir, model, count, duration,
                 {"role": "user", "content": prompt},
                 {"role": "assistant", "content": json.dumps(response, ensure_ascii=False)}],
             "metadata": {"task": "candidate_review", "human_approved": False,
+                         "media_manifest": "av_context.json" if media_context else None,
+                         "candidate_media": "candidate_media.json" if candidate_assets else None,
                          "reviewer": "codex-cli",
                          "transcript_sha256": metadata["transcript_sha256"]},
         }
         (directory / "training_pair.jsonl").write_text(
             json.dumps(pair, ensure_ascii=False) + "\n", encoding="utf-8")
+        if candidate_assets:
+            multimodal_pairs = []
+            for review in response["reviews"]:
+                asset = next(a for a in candidate_assets
+                             if a["candidate_id"] == review["candidate_id"])
+                request = (
+                    "Проверь один кандидат короткого экшен-видео по кадрам, звуку "
+                    "и контексту. Исправь границы, оцени интерес и законченность. "
+                    f"Лимит {low}–{high} секунд. Верни JSON с candidate_id, approved, "
+                    "start, end, reason, remarks. Для отказа start=end=null.\n"
+                    + json.dumps({
+                        "candidate_id": review["candidate_id"],
+                        "original": local_clips[review["candidate_id"] - 1],
+                        "other_candidates": candidates,
+                        "av_context": media_context["windows"],
+                    }, ensure_ascii=False)
+                )
+                media = []
+                for kind, field in (("image", "sheet"), ("audio", "audio")):
+                    if field not in asset:
+                        continue
+                    relative = Path(asset[field]).resolve().relative_to(directory.resolve())
+                    media.append({"type": kind, "path": relative.as_posix()})
+                multimodal_pairs.append({
+                    "messages": [
+                        {"role": "user", "content": [{"type": "text", "text": request}] + media},
+                        {"role": "assistant", "content": json.dumps(review, ensure_ascii=False)},
+                    ],
+                    "metadata": {
+                        "candidate_id": review["candidate_id"], "human_approved": False,
+                        "teacher": "codex-cli", "teacher_audio_input": "gemma_observations",
+                        "media_manifest": "av_context.json",
+                    },
+                })
+            (directory / "multimodal_pairs.jsonl").write_text(
+                "".join(json.dumps(p, ensure_ascii=False) + "\n" for p in multimodal_pairs),
+                encoding="utf-8")
         metadata.update(status="reviewed", selected_count=len(accepted),
                         rejected_count=len(local_clips) - len(accepted),
                         summary=response["summary"])
