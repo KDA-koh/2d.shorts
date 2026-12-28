@@ -332,30 +332,31 @@
           ><input id="path" placeholder="C:\Videos\interview.mp4" />
           <div class="row">
             <div>
-              <label for="count">Роликов в партии</label
+              <label for="count">Кандидатов на проверку</label
               ><input
                 id="count"
                 type="number"
                 min="1"
                 max="20"
-                value="1"
+                value="10"
                 required
               />
             </div>
             <div>
-              <label for="duration">Длительность, сек.</label
+              <label for="duration">Максимум, сек.</label
               ><input
                 id="duration"
                 type="number"
                 min="5"
-                max="180"
-                value="8"
+                max="60"
+                value="60"
                 required
               />
             </div>
           </div>
           <div class="hint">
-            Модель подбирает примерную длину. Итог проверяется после монтажа.
+            По умолчанию 10 кандидатов по 45–60 секунд. После проверки создаются
+            только одобренные ролики.
           </div>
           <label for="reframe">Кадрирование</label
           ><select id="reframe">
@@ -372,14 +373,16 @@
             ><input
               id="codex"
               type="checkbox"
+              disabled
               checked
               style="width: auto; margin-right: 8px"
             />
-            Проверять отбор через Codex</label
+            Gemma → проверка Codex → монтаж одобренных</label
           >
           <div class="hint">
-            Расшифровка и отбор Gemma передаются Codex. Исходный ответ и
-            исправления сохраняются локально для дообучения.
+            Расшифровка и отбор Gemma передаются Codex. Исходный ответ,
+            исправления и замечания по всем кандидатам сохраняются локально для
+            дообучения.
           </div>
           <details>
             <summary>Модель и дополнительные настройки</summary>
@@ -452,6 +455,10 @@
                 <pre id="log"></pre>
               </details>
               <div id="records"></div>
+              <details id="review-block" hidden open>
+                <summary>Проверка кандидатов Codex</summary>
+                <div id="reviews"></div>
+              </details>
             </div>
           </div>
           <div class="panel history">
@@ -523,6 +530,45 @@
               : j.clips.length
                 ? "Ролики готовы к просмотру."
                 : "Задание завершилось без роликов. Проверьте журнал.";
+        const reviews = j.reviews || [];
+        $("review-block").hidden = !reviews.length;
+        const reviewView = $("reviews");
+        reviewView.replaceChildren();
+        for (const review of reviews) {
+          const article = document.createElement("article");
+          article.style.cssText =
+            "border-top:1px solid var(--border);padding:14px 0";
+          const title = document.createElement("strong");
+          title.textContent =
+            "Момент " +
+            review.candidate_id +
+            " · " +
+            (review.approved ? "Одобрен" : "Отклонён");
+          title.style.color = review.approved ? "var(--green)" : "#ffb7a3";
+          const reason = document.createElement("p");
+          reason.textContent = review.reason;
+          reason.style.margin = "5px 0";
+          article.append(title, reason);
+          if (review.approved) {
+            const range = document.createElement("div");
+            range.className = "hint";
+            range.textContent =
+              review.start.toFixed(2) +
+              "–" +
+              review.end.toFixed(2) +
+              " с · " +
+              (review.end - review.start).toFixed(2) +
+              " с";
+            article.append(range);
+          }
+          for (const remark of review.remarks || []) {
+            const note = document.createElement("div");
+            note.className = "hint";
+            note.textContent = remark;
+            article.append(note);
+          }
+          reviewView.append(article);
+        }
         const records = $("records");
         records.replaceChildren();
         for (const f of j.selection_records || []) {
@@ -536,6 +582,8 @@
               "codex_selection.json": "Исправления Codex",
               "training_pair.jsonl": "Пара для обучения",
               "record.json": "Метаданные",
+              "codex_reviews.json": "Все замечания Codex",
+              "review_pairs.jsonl": "Кандидаты и исправления",
             }[f.name] + " ↓";
           a.style.cssText =
             "display:inline-block;margin:12px 16px 0 0;font-size:12px;color:var(--green)";
@@ -613,7 +661,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               input,
-              codex_review: $("codex").checked,
+              codex_review: true,
               selection: "num",
               num_clips: +$("count").value,
               clip_duration: +$("duration").value,
