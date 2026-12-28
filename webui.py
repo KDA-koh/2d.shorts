@@ -188,15 +188,15 @@ def find_clips(out_dir):
     if not os.path.isdir(out_dir):
         return clips
     for root, _dirs, files in os.walk(out_dir):
-        for f in sorted(files):
-            if re.match(r"short_\d+\.mp4$", f):
-                full = os.path.join(root, f)
-                rel = os.path.relpath(full, JOBS_DIR)
-                clips.append({
-                    "name": f,
-                    "rel": rel.replace(os.sep, "/"),
-                    "size": os.path.getsize(full),
-                })
+        clip_files = [f for f in files if re.fullmatch(r"short_\d+\.mp4", f)]
+        for f in sorted(clip_files, key=lambda name: int(name[6:-4])):
+            full = os.path.join(root, f)
+            rel = os.path.relpath(full, JOBS_DIR)
+            clips.append({
+                "name": f,
+                "rel": rel.replace(os.sep, "/"),
+                "size": os.path.getsize(full),
+            })
     return clips
 
 
