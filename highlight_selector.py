@@ -104,7 +104,7 @@ def call_local_llm(prompt: str, model: str, base_url: str = "http://localhost:11
     # which surfaces as "model didn't return valid JSON". Size the window to
     # the prompt (~3 chars/token is a safe overestimate) plus generous room
     # for the answer; Ollama caps it to the model's real maximum itself.
-    num_ctx = min(len(prompt) // 3 + 2048, 32768)
+    num_ctx = min(len(prompt.encode("utf-8")) // 3 + 4096, 32768)
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
@@ -346,3 +346,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
